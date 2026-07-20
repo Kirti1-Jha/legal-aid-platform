@@ -1,0 +1,25 @@
+# Java
+target/
+*.class
+*.jar
+
+# Python
+__pycache__/
+venv/
+*.pyc
+.env
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Node
+node_modules/
+dist/
+
+# Docker
+.docker/
+
+# Logs
+*.log
