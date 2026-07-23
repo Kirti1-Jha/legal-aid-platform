@@ -182,6 +182,8 @@ i18n
               confidenceLow: "We are not fully sure — please read the rights below and confirm with a helpline if needed.",
               yourRightsTitle: "What you should know",
               nextStepsTitle: "Suggested next steps",
+              matchLoading: "Finding the right legal aid contact for you…",
+              matchError: "Could not reach the legal aid directory right now — here are general next steps instead.",
               nextSteps: {
                 default: [
                   "Read the rights listed below carefully.",
@@ -393,6 +395,8 @@ i18n
               confidenceLow: "हमें पूरा भरोसा नहीं है — कृपया नीचे दिए अधिकार पढ़ें और ज़रूरत पड़ने पर हेल्पलाइन से पुष्टि करें।",
               yourRightsTitle: "आपको क्या जानना चाहिए",
               nextStepsTitle: "अगले सुझाए गए कदम",
+              matchLoading: "आपके लिए सही कानूनी सहायता संपर्क खोजा जा रहा है…",
+              matchError: "अभी कानूनी सहायता डायरेक्ट्री तक नहीं पहुंच सके — इसके बजाय सामान्य अगले कदम यहां हैं।",
               nextSteps: {
                 default: [
                   "नीचे दिए गए अधिकार ध्यान से पढ़ें।",
@@ -603,6 +607,8 @@ i18n
               confidenceLow: "আমরা পুরোপুরি নিশ্চিত নই — নিচের অধিকারগুলো পড়ুন এবং প্রয়োজনে হেল্পলাইনে যাচাই করুন।",
               yourRightsTitle: "আপনার যা জানা উচিত",
               nextStepsTitle: "পরবর্তী পরামর্শকৃত পদক্ষেপ",
+              matchLoading: "আপনার জন্য সঠিক আইনি সহায়তা যোগাযোগ খোঁজা হচ্ছে…",
+              matchError: "এই মুহূর্তে আইনি সহায়তা ডিরেক্টরিতে পৌঁছানো যায়নি — পরিবর্তে এখানে সাধারণ পরবর্তী পদক্ষেপ দেওয়া হলো।",
               nextSteps: {
                 default: [
                   "নিচের অধিকারগুলো মনোযোগ দিয়ে পড়ুন।",

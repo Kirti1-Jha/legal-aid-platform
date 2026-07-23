@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { casesAPI, pythonAPI, translationAPI } from "../services/api"
+import { casesAPI, pythonAPI, translationAPI, resourceAPI } from "../services/api"
 
 // ---------------------------------------------------------------------------
 // Category mapping — backend classifier names -> frontend case values,
@@ -51,6 +51,100 @@ function groupEntities(entities) {
     }
   })
   return groups
+}
+
+// ---------------------------------------------------------------------------
+// Fetches a real, category-matched legal resource (organization, helpline,
+// relevant law, action steps) from resource-matching-service. That service
+// only stores English text (no i18n there), so when the UI language isn't
+// English we run its translatable fields (relevantLaw + actionSteps) through
+// the existing translation-service. organizationName and helplineNumber are
+// left as-is — proper nouns / numbers don't need translating.
+// Falls back gracefully — the UI keeps working with static rights content
+// if either service is unreachable.
+// ---------------------------------------------------------------------------
+function useMatchedResource(backendCat, lang) {
+  const [matchedResource, setMatchedResource] = useState(null)
+  const [matchLoading, setMatchLoading] = useState(false)
+  const [matchError, setMatchError] = useState(false)
+
+  useEffect(() => {
+    if (!backendCat) {
+      setMatchedResource(null)
+      setMatchError(false)
+      return
+    }
+    let cancelled = false
+    setMatchLoading(true)
+    setMatchError(false)
+    setMatchedResource(null) // clear any stale (possibly wrong-language) result from a prior fetch
+    resourceAPI
+      .get("/api/resources/match", { params: { category: backendCat } })
+      .then(async (res) => {
+        const resource = res.data
+        if (cancelled) return
+
+        if (lang === "en" || !resource) {
+          setMatchedResource(resource)
+          return
+        }
+
+        // Translate the dynamic, human-guidance fields into the active language.
+        // Action steps are sent as ONE combined request (joined by a separator
+        // unlikely to be translated) rather than one request per step — firing
+        // many concurrent calls at a self-hosted LibreTranslate instance was
+        // causing timeouts, and Promise.all failed the whole batch (falling
+        // back to English) whenever even one of those calls was slow.
+        const STEP_SEP = "|||"
+        const steps = resource.actionSteps || []
+        const stepsJoined = steps.join(` ${STEP_SEP} `)
+
+        const [lawResult, stepsResult] = await Promise.allSettled([
+          translationAPI.post("/api/translation/translate", {
+            text: resource.relevantLaw,
+            targetLanguage: lang,
+          }),
+          steps.length
+            ? translationAPI.post("/api/translation/translate", {
+                text: stepsJoined,
+                targetLanguage: lang,
+              })
+            : Promise.resolve(null),
+        ])
+        if (cancelled) return
+
+        const translatedLaw =
+          lawResult.status === "fulfilled" && lawResult.value?.data?.translatedText
+            ? lawResult.value.data.translatedText
+            : resource.relevantLaw
+
+        let translatedSteps = steps
+        if (stepsResult.status === "fulfilled" && stepsResult.value?.data?.translatedText) {
+          const split = stepsResult.value.data.translatedText
+            .split(STEP_SEP)
+            .map((s) => s.trim())
+            .filter(Boolean)
+          // Only use the split result if the translator preserved all the
+          // separators (same step count) — otherwise keep the original
+          // English steps rather than show a garbled/merged list.
+          if (split.length === steps.length) translatedSteps = split
+        }
+
+        setMatchedResource({ ...resource, relevantLaw: translatedLaw, actionSteps: translatedSteps })
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setMatchedResource(null)
+          setMatchError(true)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setMatchLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [backendCat, lang])
+
+  return { matchedResource, matchLoading, matchError }
 }
 
 // ---------------------------------------------------------------------------
@@ -366,6 +460,7 @@ function UploadView({ t, lang, onBack, onFileCase, onTypeInstead }) {
       setResult({
         extractedText: data.extracted_text,
         frontendCat,
+        backendCat: data.category,
         i18nKey,
         confidence: data.confidence,
         entities: data.entities,
@@ -430,7 +525,8 @@ function UploadView({ t, lang, onBack, onFileCase, onTypeInstead }) {
   const rightsPoints = result
     ? t(`dashboard.rights.${result.i18nKey}.points`, { returnObjects: true })
     : []
-  const nextSteps = t("dashboard.assistant.nextSteps.default", { returnObjects: true })
+  const staticNextSteps = t("dashboard.assistant.nextSteps.default", { returnObjects: true })
+  const { matchedResource, matchLoading, matchError } = useMatchedResource(result?.backendCat, lang)
 
   return (
     <div>
@@ -616,11 +712,36 @@ function UploadView({ t, lang, onBack, onFileCase, onTypeInstead }) {
             </ul>
           </div>
 
-          {/* Next steps */}
+          {/* Next steps — real, category-matched org/helpline/law when available */}
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
             <p className="font-bold text-gray-800 mb-3">{t("dashboard.assistant.nextStepsTitle")}</p>
+
+            {matchLoading && (
+              <p className="text-sm text-gray-500 italic">{t("dashboard.assistant.matchLoading")}</p>
+            )}
+
+            {!matchLoading && matchedResource && (
+              <div className="mb-3 bg-blue-50 border border-blue-100 rounded-xl p-3">
+                <p className="text-sm font-bold text-blue-900">{matchedResource.organizationName}</p>
+                <p className="text-xs text-blue-800 mt-0.5">{matchedResource.relevantLaw}</p>
+                <a
+                  href={`tel:${matchedResource.helplineNumber.replace(/[^0-9+]/g, "")}`}
+                  className="mt-2 inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white
+                             text-xs font-bold rounded-lg px-3 py-2"
+                >
+                  📞 {matchedResource.helplineNumber} — {t("dashboard.help.callBtn")}
+                </a>
+              </div>
+            )}
+
+            {!matchLoading && matchError && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+                {t("dashboard.assistant.matchError")}
+              </p>
+            )}
+
             <ol className="space-y-2.5">
-              {Array.isArray(nextSteps) && nextSteps.map((step, i) => (
+              {(matchedResource?.actionSteps?.length ? matchedResource.actionSteps : staticNextSteps).map((step, i) => (
                 <li key={i} className="flex gap-2 text-sm text-gray-700 leading-relaxed">
                   <span className="text-blue-700 font-bold shrink-0">{i + 1}.</span>
                   <span>{step}</span>
@@ -699,7 +820,7 @@ function AssistantView({ t, lang, onBack, onFileCase }) {
       const confidence  = res.data.confidence
       const frontendCat = BACKEND_TO_FRONTEND_CATEGORY[backendCat] || "OTHER"
       const i18nKey      = CATEGORY_TO_I18N_KEY[frontendCat]
-      setResult({ frontendCat, i18nKey, confidence })
+      setResult({ frontendCat, backendCat, i18nKey, confidence })
     } catch {
       setError(t("dashboard.assistant.errorMsg"))
     }
@@ -715,7 +836,8 @@ function AssistantView({ t, lang, onBack, onFileCase }) {
   const rightsPoints = result
     ? t(`dashboard.rights.${result.i18nKey}.points`, { returnObjects: true })
     : []
-  const nextSteps = t("dashboard.assistant.nextSteps.default", { returnObjects: true })
+  const staticNextSteps = t("dashboard.assistant.nextSteps.default", { returnObjects: true })
+  const { matchedResource, matchLoading, matchError } = useMatchedResource(result?.backendCat, lang)
 
   return (
     <div>
@@ -821,8 +943,33 @@ function AssistantView({ t, lang, onBack, onFileCase }) {
 
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
             <p className="font-bold text-gray-800 mb-3">{t("dashboard.assistant.nextStepsTitle")}</p>
+
+            {matchLoading && (
+              <p className="text-sm text-gray-500 italic">{t("dashboard.assistant.matchLoading")}</p>
+            )}
+
+            {!matchLoading && matchedResource && (
+              <div className="mb-3 bg-blue-50 border border-blue-100 rounded-xl p-3">
+                <p className="text-sm font-bold text-blue-900">{matchedResource.organizationName}</p>
+                <p className="text-xs text-blue-800 mt-0.5">{matchedResource.relevantLaw}</p>
+                <a
+                  href={`tel:${matchedResource.helplineNumber.replace(/[^0-9+]/g, "")}`}
+                  className="mt-2 inline-flex items-center gap-1 bg-green-700 hover:bg-green-800 text-white
+                             text-xs font-bold rounded-lg px-3 py-2"
+                >
+                  📞 {matchedResource.helplineNumber} — {t("dashboard.help.callBtn")}
+                </a>
+              </div>
+            )}
+
+            {!matchLoading && matchError && (
+              <p className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-3">
+                {t("dashboard.assistant.matchError")}
+              </p>
+            )}
+
             <ol className="space-y-2.5">
-              {Array.isArray(nextSteps) && nextSteps.map((step, i) => (
+              {(matchedResource?.actionSteps?.length ? matchedResource.actionSteps : staticNextSteps).map((step, i) => (
                 <li key={i} className="flex gap-2 text-sm text-gray-700 leading-relaxed">
                   <span className="text-blue-700 font-bold shrink-0">{i + 1}.</span>
                   <span>{step}</span>
