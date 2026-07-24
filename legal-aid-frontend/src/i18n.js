@@ -30,6 +30,7 @@ i18n
           // --- dashboard ---
           dashboard: {
             greeting: "Welcome",
+            offline: "You're offline — Rights, Helplines and saved info still work",
             logout: "Logout",
             back: "Back",
             myCases: "My Cases",
@@ -234,21 +235,22 @@ i18n
       hi: {
         translation: {
           // --- existing keys ---
-          title: "Legal Aid Platform",
-          subtitle: "Har nagrik ko nyay milna chahiye",
-          login: "Login",
-          register: "Register",
-          email: "Email address",
-          password: "Password",
-          loginBtn: "Login Karo",
-          registerBtn: "Register Karo",
-          footer: "Bharat ke nagrik ke liye — free legal help",
-          success: "Register ho gaye! Ab login karo.",
-          error: "Kuch galat hua, dobara try karo",
+          title: "कानूनी सहायता मंच",
+          subtitle: "हर नागरिक को न्याय मिलना चाहिए",
+          login: "लॉगिन",
+          register: "रजिस्टर",
+          email: "ईमेल पता",
+          password: "पासवर्ड",
+          loginBtn: "लॉगिन करें",
+          registerBtn: "रजिस्टर करें",
+          footer: "भारत के नागरिकों के लिए — मुफ़्त कानूनी सहायता",
+          success: "पंजीकरण हो गया! अब लॉगिन करें।",
+          error: "कुछ गलत हुआ, दोबारा प्रयास करें",
 
           // --- dashboard (hi) — please verify with a native speaker ---
           dashboard: {
             greeting: "नमस्ते",
+            offline: "आप ऑफलाइन हैं — अधिकार, हेल्पलाइन और सेव की गई जानकारी अभी भी काम करेगी",
             logout: "बाहर जाएं",
             back: "वापस",
             myCases: "मेरे मामले",
@@ -461,6 +463,7 @@ i18n
           // --- dashboard (bn) — please verify with a native speaker ---
           dashboard: {
             greeting: "স্বাগতম",
+            offline: "আপনি অফলাইনে আছেন — অধিকার, হেল্পলাইন এবং সংরক্ষিত তথ্য এখনও কাজ করবে",
             logout: "বের হন",
             back: "ফিরে যান",
             myCases: "আমার মামলা",

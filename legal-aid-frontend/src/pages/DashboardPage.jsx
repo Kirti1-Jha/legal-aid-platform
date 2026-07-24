@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { casesAPI, pythonAPI, translationAPI, resourceAPI } from "../services/api"
+import { useOnlineStatus } from "../hooks/useOnlineStatus"
+import OfflineBanner from "../components/OfflineBanner"
 
 // ---------------------------------------------------------------------------
 // Category mapping — backend classifier names -> frontend case values,
@@ -152,17 +154,57 @@ function useMatchedResource(backendCat, lang) {
 // ---------------------------------------------------------------------------
 function ReadAloudButton({ text, lang }) {
   const [speaking, setSpeaking] = useState(false)
+  const [voiceMissing, setVoiceMissing] = useState(false)
 
-  const handleSpeak = () => {
+  const langMap = { en: "en-IN", hi: "hi-IN", bn: "bn-IN" }
+  const targetLang = langMap[lang] || "en-IN"
+  const targetPrefix = targetLang.split("-")[0] // e.g. "bn"
+
+  // Voices load asynchronously in some browsers (notably Chrome) — the
+  // first call right after page load can see an empty list even when
+  // voices exist, so wait for `voiceschanged` if nothing is loaded yet.
+  const getVoicesAsync = () =>
+    new Promise((resolve) => {
+      const existing = window.speechSynthesis.getVoices()
+      if (existing.length > 0) {
+        resolve(existing)
+        return
+      }
+      const onChange = () => {
+        window.speechSynthesis.removeEventListener("voiceschanged", onChange)
+        resolve(window.speechSynthesis.getVoices())
+      }
+      window.speechSynthesis.addEventListener("voiceschanged", onChange)
+      // Fallback in case voiceschanged never fires on this browser.
+      setTimeout(() => resolve(window.speechSynthesis.getVoices()), 500)
+    })
+
+  const handleSpeak = async () => {
     if (!window.speechSynthesis) return
     if (speaking) {
       window.speechSynthesis.cancel()
       setSpeaking(false)
       return
     }
+
+    setVoiceMissing(false)
+    const voices = await getVoicesAsync()
+
+    // Prefer an exact "bn-IN" match, then any "bn-*" voice, else fall
+    // back to the browser's default voice so speech still plays instead
+    // of silently doing nothing (many desktop browsers ship without a
+    // Bengali voice pack installed by the OS).
+    const exactMatch = voices.find((v) => v.lang === targetLang)
+    const prefixMatch = voices.find((v) => v.lang.toLowerCase().startsWith(targetPrefix))
+    const chosenVoice = exactMatch || prefixMatch
+
+    if (!chosenVoice && targetPrefix !== "en") {
+      setVoiceMissing(true)
+    }
+
     const utter = new SpeechSynthesisUtterance(text)
-    const langMap = { en: "en-IN", hi: "hi-IN", bn: "bn-IN" }
-    utter.lang = langMap[lang] || "en-IN"
+    utter.lang = targetLang
+    if (chosenVoice) utter.voice = chosenVoice
     utter.rate = 0.9
     utter.onend = () => setSpeaking(false)
     utter.onerror = () => setSpeaking(false)
@@ -171,17 +213,24 @@ function ReadAloudButton({ text, lang }) {
   }
 
   return (
-    <button
-      onClick={handleSpeak}
-      title="Read aloud"
-      aria-label="Read aloud"
-      className={`inline-flex items-center gap-1 text-sm font-medium px-2 py-1 rounded-lg transition-colors
-        ${speaking
-          ? "bg-blue-100 text-blue-800"
-          : "text-blue-700 hover:bg-blue-50"}`}
-    >
-      🔊 {speaking ? "…" : ""}
-    </button>
+    <div className="inline-flex flex-col items-start">
+      <button
+        onClick={handleSpeak}
+        title="Read aloud"
+        aria-label="Read aloud"
+        className={`inline-flex items-center gap-1 text-sm font-medium px-2 py-1 rounded-lg transition-colors
+          ${speaking
+            ? "bg-blue-100 text-blue-800"
+            : "text-blue-700 hover:bg-blue-50"}`}
+      >
+        🔊 {speaking ? "…" : ""}
+      </button>
+      {voiceMissing && (
+        <span className="text-[11px] text-amber-700 mt-0.5">
+          This device has no {targetPrefix === "bn" ? "Bengali" : targetPrefix === "hi" ? "Hindi" : targetPrefix} voice installed — playing with the default voice instead.
+        </span>
+      )}
+    </div>
   )
 }
 
@@ -1019,6 +1068,8 @@ export default function DashboardPage() {
     }
   }, [email, view])
 
+  const isOnline = useOnlineStatus()
+
   const handleLogout = () => {
     localStorage.clear()
     window.location.href = "/login"
@@ -1047,6 +1098,9 @@ export default function DashboardPage() {
         </button>
         <LanguageSwitcher />
       </header>
+
+      {/* ── Offline indicator ── */}
+      {!isOnline && <OfflineBanner />}
 
       {/* ── Main content ── */}
       <main className="flex-1 max-w-lg mx-auto w-full px-4 py-5">
