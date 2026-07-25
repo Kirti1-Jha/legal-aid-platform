@@ -57,6 +57,31 @@ public class TranslationService {
                 request.getTargetLanguage()
         );
 
+        // LibreTranslate/Argos has no trained model for several Indian
+        // languages (Marathi, Gujarati, Tamil, Kannada, Odia, Punjabi,
+        // Telugu) and silently returns the original text unchanged in that
+        // case (HTTP 200, no error). Detect that and fall back to MyMemory
+        // (free, no API key needed) so those languages still get a real
+        // translation instead of the English text coming back untouched.
+        boolean unchanged = translatedText != null
+                && translatedText.trim().equalsIgnoreCase(request.getText().trim());
+        boolean sameLanguage = request.getSourceLanguage() != null
+                && request.getSourceLanguage().equalsIgnoreCase(request.getTargetLanguage());
+
+        if (unchanged && !sameLanguage) {
+            log.info("LibreTranslate returned unchanged text - trying MyMemory fallback for {} -> {}",
+                    request.getSourceLanguage(), request.getTargetLanguage());
+            String fallbackText = callMyMemory(
+                    request.getText(),
+                    request.getSourceLanguage(),
+                    request.getTargetLanguage()
+            );
+            if (fallbackText != null && !fallbackText.trim().isEmpty()
+                    && !fallbackText.trim().equalsIgnoreCase(request.getText().trim())) {
+                translatedText = fallbackText.trim();
+            }
+        }
+
         // Step 3: Result Redis mein save karo future ke liye
         redisTemplate.opsForValue().set(cacheKey, translatedText);
 
@@ -130,6 +155,57 @@ public class TranslationService {
             log.error("LibreTranslate API failed: {}", e.getMessage());
             // If API fails return original text
             return text;
+        }
+        return text;
+    }
+
+    // MyMemory fallback -- free, no API key required. Covers languages
+    // LibreTranslate/Argos has no model for (Marathi, Gujarati, Tamil,
+    // Kannada, Odia, Punjabi, Telugu). Anonymous requests are capped at
+    // ~500 bytes each, so longer text is split into sentence-sized chunks
+    // and stitched back together.
+    private String callMyMemory(String text, String source, String target) {
+        try {
+            String[] sentences = text.split("(?<=[.!?\\n])\\s+");
+            StringBuilder result = new StringBuilder();
+            StringBuilder chunk = new StringBuilder();
+
+            for (String sentence : sentences) {
+                if (chunk.length() + sentence.length() > 450) {
+                    result.append(translateChunk(chunk.toString().trim(), source, target)).append(" ");
+                    chunk = new StringBuilder();
+                }
+                chunk.append(sentence).append(" ");
+            }
+            if (chunk.length() > 0) {
+                result.append(translateChunk(chunk.toString().trim(), source, target));
+            }
+            return result.toString().trim();
+        } catch (Exception e) {
+            log.error("MyMemory API failed: {}", e.getMessage());
+            return text;
+        }
+    }
+
+    private String translateChunk(String text, String source, String target) {
+        if (text.isEmpty()) return "";
+        try {
+            String encodedText = java.net.URLEncoder.encode(text, "UTF-8");
+            String url = "https://api.mymemory.translated.net/get?q=" + encodedText
+                    + "&langpair=" + source + "|" + target;
+
+            ResponseEntity<Map> response = restTemplate.getForEntity(url, Map.class);
+            if (response.getBody() != null) {
+                Map<String, Object> responseData = (Map<String, Object>) response.getBody().get("responseData");
+                if (responseData != null) {
+                    String translated = (String) responseData.get("translatedText");
+                    if (translated != null && !translated.isBlank()) {
+                        return translated;
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.error("MyMemory chunk translation failed: {}", e.getMessage());
         }
         return text;
     }
